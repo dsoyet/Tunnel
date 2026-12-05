@@ -72,14 +72,17 @@ jobs:
       - name: Test updater validation
         if: steps.detect.outputs.skip != 'true'
         run: ./tests/Updater.Tests.ps1
+
+      - name: Test Winget install upgrade and uninstall
+        if: steps.detect.outputs.skip != 'true'
+        timeout-minutes: 5
+        run: |
+          New-Item -ItemType Directory -Force ./test-results | Out-Null
+          ./tests/Winget.Smoke.ps1 -Distribution ./dist -Iscc $env:ISCC -EnableLocalManifests *>&1 | Tee-Object ./test-results/winget.log
       - name: Test installation and interactive task lifecycle
         if: steps.detect.outputs.skip != 'true'
         timeout-minutes: 8
         run: ./tests/Smoke.ps1 -Distribution ./dist
-      - name: Test Winget install upgrade and uninstall
-        if: steps.detect.outputs.skip != 'true'
-        timeout-minutes: 5
-        run: ./tests/Winget.Smoke.ps1 -Distribution ./dist -Iscc $env:ISCC -EnableLocalManifests *>&1 | Tee-Object ./test-results/winget.log
       - name: Upload tested distribution
         if: success() && steps.detect.outputs.skip != 'true'
         uses: actions/upload-artifact@v4
