@@ -42,6 +42,7 @@ jobs:
           $existing = $null
           try { $existing = Get-GitHubJson "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/tags/v$version" }
           catch { if ([int]$_.Exception.Response.StatusCode -ne 404) { throw } }
+          if ($existing -and $existing.draft) { throw 'An unpublished draft already exists. Inspect it before retrying; published files are never replaced.' }
           $publish = -not $existing -and $env:GITHUB_EVENT_NAME -notin @('push','pull_request')
           "publish=$($publish.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           "skip=$(([bool]($existing -and $env:GITHUB_EVENT_NAME -notin @('push','pull_request'))).ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT

@@ -8,6 +8,11 @@ if ([Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) {
 $profileDirectory = Join-Path $ResultDirectory '离线 runtime'
 New-Item -ItemType Directory -Force -Path $profileDirectory | Out-Null
 $profile = Join-Path $profileDirectory 'profile.yaml'
+$expectedExe = Join-Path (Split-Path (Split-Path $Manage -Parent) -Parent) 'client\tunnel-client.exe'
+$listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+$listener.Start(); $port=$listener.LocalEndpoint.Port; $listener.Stop()
+$stub=Start-Process -FilePath $expectedExe -ArgumentList @('dev','mcp-stub','--listen-addr',"127.0.0.1:$port") -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $ResultDirectory 'mcp-stub.stdout.log') -RedirectStandardError (Join-Path $ResultDirectory 'mcp-stub.stderr.log')
+Start-Sleep -Seconds 2
 @'
 config_version: 1
 control_plane:
@@ -17,13 +22,12 @@ control_plane:
 mcp:
   server_urls:
     - channel: main
-      url: http://127.0.0.1:1/mcp
+      url: http://127.0.0.1:__PORT__/mcp
 health:
   listen_addr: 127.0.0.1:0
 admin_ui:
   open_browser: false
-'@ | Set-Content -LiteralPath $profile -Encoding UTF8
-$expectedExe = Join-Path (Split-Path (Split-Path $Manage -Parent) -Parent) 'client\tunnel-client.exe'
+'@.Replace('__PORT__',[string]$port) | Set-Content -LiteralPath $profile -Encoding UTF8
 function Get-ManagedProcesses {
     @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'" | Where-Object { $_.ExecutablePath -eq $expectedExe -and $_.CommandLine -match '\srun\s' })
 }
@@ -55,4 +59,4 @@ try {
     for ($i=0; $i -lt 35; $i++) { Start-Sleep -Seconds 2 }
     if (@(Get-ManagedProcesses).Count) { throw 'Client restarted after manual Stop.' }
     'PASS: official client runs offline in interactive task; duplicate suppression; Restart; failure retry; no retry after Stop. No OpenAI credentials used.' | Set-Content (Join-Path $ResultDirectory 'runtime-result.txt')
-} finally { & $Manage -Action Stop }
+} finally { & $Manage -Action Stop; if (-not $stub.HasExited) { $stub.Kill() }; $stub.Dispose() }
