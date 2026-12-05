@@ -16,6 +16,40 @@ $baseline="$($version.Major).$($version.Minor).$($version.Build).0"
 $payload=@(Get-Content (Join-Path $root '.build\last-build.json') -Raw | ConvertFrom-Json) | Where-Object architecture -eq x64
 $testDir=Join-Path $root ('.build\winget-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testDir | Out-Null
+function Invoke-WingetClient([string[]]$CommandArguments) {
+    $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+    $admin=([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if(-not $admin){& $winget @CommandArguments;$script:WingetExitCode=$LASTEXITCODE;return}
+    # Hosted runners are elevated. Exercise the intended ordinary-user context.
+    $sid=$identity.User.Value
+    foreach($directory in @($testDir,(Join-Path $root 'test-results'))){
+        & icacls.exe $directory /grant "${sid}:(OI)(CI)M" /Q | Out-Null
+        if($LASTEXITCODE -ne 0){throw 'Cannot prepare ordinary-user test output directory.'}
+    }
+    $request=Join-Path $testDir 'winget-request.json'
+    $result=Join-Path $testDir 'winget-result.json'
+    $output=Join-Path $root ("test-results\winget-user-$($CommandArguments[0]).log")
+    if(Test-Path $result){Remove-Item -LiteralPath $result}
+    @{executable=$winget;arguments=$CommandArguments;result=$result;output=$output}|ConvertTo-Json -Depth 5|Set-Content $request -Encoding UTF8
+    $service=New-Object -ComObject Schedule.Service;$service.Connect();$folder=$service.GetFolder('\')
+    $name='OpenAI Tunnel acceptance '+[guid]::NewGuid().ToString('N')
+    $definition=$service.NewTask(0)
+    $definition.Principal.UserId=$sid;$definition.Principal.LogonType=3;$definition.Principal.RunLevel=0
+    $definition.Settings.ExecutionTimeLimit='PT3M'
+    $action=$definition.Actions.Create(0)
+    $action.Path="$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $action.Arguments='-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+(Join-Path $PSScriptRoot 'Invoke-WingetUser.ps1')+'" -Configuration "'+$request+'"'
+    $task=$folder.RegisterTaskDefinition($name,$definition,6,$sid,$null,3)
+    try {
+        $task.Run($null)|Out-Null
+        for($wait=0;$wait -lt 240 -and -not(Test-Path $result);$wait++){Start-Sleep -Milliseconds 500}
+        if(Test-Path $output){Get-Content -LiteralPath $output}
+        if(-not(Test-Path $result)){throw 'Winget did not complete in the ordinary-user session within two minutes.'}
+        $execution=Get-Content $result -Raw|ConvertFrom-Json
+        if($execution.elevated){throw 'Winget acceptance unexpectedly ran elevated.'}
+        $script:WingetExitCode=$execution.exitCode
+    } finally {if($task.GetInstances(0).Count -gt 0){$task.Stop(0)};$folder.DeleteTask($name,0)}
+}
 $metadata=Join-Path $testDir 'release-info.json'
 @{packageVersion=$baseline} | ConvertTo-Json | Set-Content $metadata -Encoding UTF8
 & $Iscc /Q "/DPackageVersion=$baseline" /DTargetArch=x64 "/DPayloadDir=$($payload.payloadDirectory)" "/DMetadataFile=$metadata" "/O$testDir" (Join-Path $root 'Tunnel.iss')
@@ -58,14 +92,14 @@ try {
         $text|Set-Content $manifest -Encoding UTF8
         Start-Sleep -Seconds 2
         $installerLog=Join-Path $root ("test-results\winget-$($item.Verb)-installer.log")
-        & $winget $item.Verb --manifest $manifest --scope user --silent --log $installerLog --disable-interactivity --accept-package-agreements --accept-source-agreements
-        if($LASTEXITCODE -ne 0) {throw "Winget $($item.Verb) failed: $LASTEXITCODE"}
+        Invoke-WingetClient @($item.Verb,'--manifest',$manifest,'--scope','user','--silent','--log',$installerLog,'--disable-interactivity','--accept-package-agreements','--accept-source-agreements')
+        if($script:WingetExitCode -ne 0) {throw "Winget $($item.Verb) failed: $script:WingetExitCode"}
         if((Get-ItemProperty $key).DisplayVersion -ne $item.Version) {throw 'Winget installed wrong version.'}
     }
-    & $winget list OpenAI --disable-interactivity --accept-source-agreements
-    if($LASTEXITCODE -ne 0) {throw 'Winget did not recognize Installed Apps entry.'}
-    & $winget uninstall --name 'OpenAI Tunnel' --exact --silent --disable-interactivity
-    if($LASTEXITCODE -ne 0 -or (Test-Path $key)) {throw 'Winget uninstall failed.'}
+    Invoke-WingetClient @('list','OpenAI','--disable-interactivity','--accept-source-agreements')
+    if($script:WingetExitCode -ne 0) {throw 'Winget did not recognize Installed Apps entry.'}
+    Invoke-WingetClient @('uninstall','--name','OpenAI Tunnel','--exact','--silent','--disable-interactivity')
+    if($script:WingetExitCode -ne 0 -or (Test-Path $key)) {throw 'Winget uninstall failed.'}
     New-Item -ItemType Directory -Force (Join-Path $root 'test-results') | Out-Null
     'PASS: Winget local manifest install, genuine four-component version upgrade, list and exact-name uninstall via loopback artifacts.' | Set-Content (Join-Path $root 'test-results\winget-result.txt')
 } finally {
