@@ -43,6 +43,8 @@ Available actions: `Start`, `Stop`, `Restart`, `Status`, `EnableAutostart`, `Dis
 
 The `OpenAI Tunnel` task uses the current user's interactive token and least privilege, with a 15-second logon delay, no runtime limit, battery execution, duplicate suppression and one-minute failure retries (up to 999 attempts). A synchronous hidden Windows Script Host starts PowerShell without a console. Windows Job Objects contain Tunnel and its child processes. No Session 0 service is involved. A different task with the same name is refused, never overwritten.
 
+The hidden task host retries a failed client after one minute, with an interruptible delay so Stop cancels it immediately. Task Scheduler additionally retries a failed host up to 999 times. The host exits with the managed task; no separate management service is installed. Status distinguishes a client retry delay from a running client.
+
 Logs use official stdout/stderr output, captured to `%LOCALAPPDATA%\OpenAITunnel\tunnel.log` with three 5 MiB backups (about 20 MiB maximum). Raw HTTP logging is explicitly disabled. Profile-selected file logging is overridden for bounded capture. Treat logs and user configuration as private; never upload them without review.
 
 ## Updates and removal

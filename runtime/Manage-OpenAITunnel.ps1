@@ -72,7 +72,7 @@ function Register-OwnedTask {
 }
 function Test-Running {
     $task = Get-OwnedTask
-    $task -and $task.State -eq 4
+    $task -and $task.GetInstances(0).Count -gt 0
 }
 function Stop-Owned {
     $task = Get-OwnedTask
@@ -82,8 +82,12 @@ function Stop-Owned {
     $event = New-Object Threading.EventWaitHandle($false,[Threading.EventResetMode]::ManualReset,$eventName)
     try {
         $event.Set() | Out-Null
-        for ($i=0; $i -lt 80 -and $task.State -eq 4; $i++) { Start-Sleep -Milliseconds 250 }
-        if ($task.State -eq 4) { $task.Stop(0) }
+        for ($i=0; $i -lt 80 -and $task.GetInstances(0).Count -gt 0; $i++) { Start-Sleep -Milliseconds 250 }
+        if ($task.GetInstances(0).Count -gt 0) {
+            $task.Stop(0)
+            for ($i=0; $i -lt 40 -and $task.GetInstances(0).Count -gt 0; $i++) { Start-Sleep -Milliseconds 250 }
+        }
+        if ($task.GetInstances(0).Count -gt 0) { throw 'The managed task did not stop. Retry after resolving the task error.' }
     } finally { $event.Dispose(); $task.Enabled = $true }
 }
 function Start-Owned {
@@ -91,7 +95,7 @@ function Start-Owned {
     $task = Get-OwnedTask
     if (-not $task) { Register-OwnedTask; $task = Get-OwnedTask }
     $task.Enabled = $true
-    if ($task.State -ne 4) { $task.Run($null) | Out-Null }
+    if ($task.GetInstances(0).Count -eq 0) { $task.Run($null) | Out-Null }
 }
 function Change-Path([bool]$Add) {
     $value = [Environment]::GetEnvironmentVariable('Path','User')
@@ -159,12 +163,20 @@ switch ($Action) {
             Set-RuntimeState 'ValidatingProfile'
             if (-not $settings.ProfilePath -or -not (Test-Path -LiteralPath $settings.ProfilePath -PathType Leaf)) { Set-RuntimeState 'NoProfile'; exit 0 }
             # Task starts with user environment. Refresh persisted user variables for newly configured keys.
-            foreach ($entry in [Environment]::GetEnvironmentVariables('User').GetEnumerator()) { [Environment]::SetEnvironmentVariable($entry.Key,$entry.Value,'Process') }
+            foreach ($entry in [Environment]::GetEnvironmentVariables('User').GetEnumerator()) {
+                $value = [string]$entry.Value
+                if ($entry.Key -ieq 'Path') {
+                    $value = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + $value
+                    $value = [Environment]::ExpandEnvironmentVariables($value)
+                }
+                [Environment]::SetEnvironmentVariable($entry.Key,$value,'Process')
+            }
             foreach ($name in @('TUNNEL_CLIENT_CONFIG','TUNNEL_CLIENT_PROFILE','TUNNEL_CLIENT_PROFILE_FILE')) { [Environment]::SetEnvironmentVariable($name,$null,'Process') }
             $event = New-Object Threading.EventWaitHandle($false,[Threading.EventResetMode]::ManualReset,$eventName)
             try {
                 $event.Reset() | Out-Null
                 Add-Type -Path (Join-Path $PSScriptRoot 'JobRunner.cs')
+                while ($true) {
                 # Doctor also probes network endpoints. Only configuration failures block startup;
                 # transient network/readiness failures must not prevent the client's own recovery.
                 $report = [TunnelJob]::Diagnose($exe,$settings.ProfilePath) | ConvertFrom-Json
@@ -175,7 +187,14 @@ switch ($Action) {
                 Set-RuntimeState 'Running'
                 $code = [TunnelJob]::Run($exe,$settings.ProfilePath,(Join-Path $data 'tunnel.log'),$event)
                 Set-RuntimeState 'Exited' $code
-                exit $code
+                if ($code -eq 0 -or $event.WaitOne(0)) { exit 0 }
+                # Scheduler retries can differ for demand-started tasks. Keep child retry
+                # within this task's lifetime; a manual Stop interrupts the delay immediately.
+                Set-RuntimeState 'RetryScheduled' $code
+                for ($retrySecond=0; $retrySecond -lt 60; $retrySecond++) {
+                    if ($event.WaitOne(1000)) { Set-RuntimeState 'Stopped'; exit 0 }
+                }
+                }
             } finally { $event.Dispose() }
         } catch { Set-RuntimeState 'HostFailure' $_.Exception.HResult; exit 1 }
         finally { if ($locked) { $mutex.ReleaseMutex() }; $mutex.Dispose() }
