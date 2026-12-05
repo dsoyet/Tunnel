@@ -60,7 +60,7 @@ jobs:
       - name: Validate manifest
         if: steps.detect.outputs.skip != 'true'
         run: |
-          $winget = ./scripts/Get-WingetTool.ps1
+          $winget = ./scripts/Get-WingetTool.ps1 -Register
           (Split-Path $winget -Parent) >> $env:GITHUB_PATH
           foreach ($manifest in (Get-ChildItem ./dist/*.yaml)) {
             & $winget validate --manifest $manifest.FullName --disable-interactivity
