@@ -2,6 +2,8 @@
 
 Build on Windows with PowerShell 7 and pinned Inno Setup **6.4.3**. Runtime uses Windows PowerShell 5.1, Windows Script Host and Task Scheduler. Build tools are installed per user into `tools/inno` and verified using a GitHub SHA256 digest or valid Jordan Russell Authenticode signature.
 
+CI additionally registers the official App Installer and its official framework dependencies with `Get-WingetTool.ps1 -Register`. Omitting `-Register` only extracts binaries for manifest validation. End-user installations do not install these build/test tools. See `docs/VERIFICATION.md` for the current Winget acceptance blocker; failed acceptance prevents formal publication.
+
 ```powershell
 $iscc = .\scripts\Get-BuildTools.ps1
 .\scripts\Build.ps1 -Iscc $iscc

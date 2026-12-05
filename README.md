@@ -2,6 +2,8 @@
 
 Lightweight current-user Inno Setup packaging of the **unmodified official OpenAI Tunnel Client**. This is a community installer published by Share, not an OpenAI product distribution channel.
 
+**Phase 1 candidate status (2026-12-05):** x64/ARM64 installers build and their manifests validate. Direct EXE installation and runtime lifecycle checks pass. End-to-end Winget installation is currently blocked in CI before the installer process starts, so **no formal release has been published**. Release download URLs in candidate manifests are not live yet. Use the candidate EXE for testing; see [verification results and remaining acceptance work](docs/VERIFICATION.md).
+
 Windows 11 x64 and ARM64; no administrator account, service, firewall rule, additional user, tray app, or AI runtime is required. Program files go to `%LOCALAPPDATA%\Programs\OpenAITunnel`. The official archive's full contents, cloudflared companion and licenses are included. The `client` subdirectory is added to the current user's PATH; open a new terminal to use it.
 
 ## Install
