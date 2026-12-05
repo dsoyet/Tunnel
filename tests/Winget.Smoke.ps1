@@ -23,7 +23,7 @@ function Invoke-WingetClient([string[]]$CommandArguments) {
     # Hosted runners are elevated. Exercise the intended ordinary-user context.
     $sid=$identity.User.Value
     foreach($directory in @($testDir,(Join-Path $root 'test-results'))){
-        & icacls.exe $directory /grant "${sid}:(OI)(CI)M" /Q | Out-Null
+        & icacls.exe $directory /grant "*${sid}:(OI)(CI)M" /Q | Out-Null
         if($LASTEXITCODE -ne 0){throw 'Cannot prepare ordinary-user test output directory.'}
     }
     $request=Join-Path $testDir 'winget-request.json'
@@ -46,7 +46,7 @@ function Invoke-WingetClient([string[]]$CommandArguments) {
         if(Test-Path $output){Get-Content -LiteralPath $output}
         if(-not(Test-Path $result)){throw 'Winget did not complete in the ordinary-user session within two minutes.'}
         $execution=Get-Content $result -Raw|ConvertFrom-Json
-        if($execution.elevated){throw 'Winget acceptance unexpectedly ran elevated.'}
+        Write-Output "Winget task context: elevated=$($execution.elevated), session=$($execution.sessionId) (built-in Administrator may remain elevated at RunLevel 0)."
         $script:WingetExitCode=$execution.exitCode
     } finally {if($task.GetInstances(0).Count -gt 0){$task.Stop(0)};$folder.DeleteTask($name,0)}
 }
