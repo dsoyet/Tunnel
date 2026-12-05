@@ -1,0 +1,112 @@
+name: Build and release Windows installer
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+    inputs:
+      upstream_version:
+        description: 'Official stable upstream tag (empty = latest)'
+        type: string
+        required: false
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: openai-tunnel-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-2025
+    outputs:
+      publish: ${{ steps.detect.outputs.publish }}
+      tag: ${{ steps.detect.outputs.tag }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect upstream version and existing release
+        id: detect
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          UPSTREAM_VERSION: ${{ inputs.upstream_version }}
+        run: |
+          . ./scripts/Common.ps1
+          $release = Get-UpstreamRelease $env:UPSTREAM_VERSION
+          $config = Get-Content ./packaging.json -Raw | ConvertFrom-Json
+          $version = Get-PackageVersion $release.tag_name $config.revision
+          "UPSTREAM_TAG=$($release.tag_name)" >> $env:GITHUB_ENV
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+          $existing = $null
+          try { $existing = Get-GitHubJson "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/tags/v$version" }
+          catch { if ([int]$_.Exception.Response.StatusCode -ne 404) { throw } }
+          $publish = -not $existing -and $env:GITHUB_EVENT_NAME -notin @('push','pull_request')
+          "publish=$($publish.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "skip=$(([bool]($existing -and $env:GITHUB_EVENT_NAME -notin @('push','pull_request'))).ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - name: Install pinned compiler
+        if: steps.detect.outputs.skip != 'true'
+        run: |
+          $compiler = ./scripts/Get-BuildTools.ps1
+          "ISCC=$compiler" >> $env:GITHUB_ENV
+      - name: Build full official client packages
+        if: steps.detect.outputs.skip != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/Build.ps1 -Version $env:UPSTREAM_TAG -Iscc $env:ISCC *>&1 | Tee-Object build.log
+      - name: Validate manifest
+        if: steps.detect.outputs.skip != 'true'
+        run: |
+          $winget = ./scripts/Get-WingetTool.ps1
+          (Split-Path $winget -Parent) >> $env:GITHUB_PATH
+          foreach ($manifest in (Get-ChildItem ./dist/*.yaml)) {
+            & $winget validate --manifest $manifest.FullName --disable-interactivity
+            if ($LASTEXITCODE -ne 0) { throw 'Winget manifest validation failed.' }
+          }
+      - name: Test installation, overwrite upgrade and removal
+        if: steps.detect.outputs.skip != 'true'
+        run: |
+          ./tests/JobRunner.Tests.ps1
+          ./tests/Smoke.ps1 -Distribution ./dist
+          ./tests/Winget.Smoke.ps1 -Distribution ./dist -Iscc $env:ISCC -EnableLocalManifests
+      - name: Upload tested distribution
+        if: success() && steps.detect.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: distribution
+          path: dist/*
+          if-no-files-found: error
+      - name: Keep diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics
+          path: |
+            build.log
+            test-results/**
+          if-no-files-found: ignore
+  publish:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: distribution
+          path: dist
+      - name: Publish immutable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream=$(jq -r .upstreamVersion dist/release-info.json)
+          version=$(jq -r .packageVersion dist/release-info.json)
+          printf 'Official Tunnel Client: %s\n\nInstaller: %s\n\nCurrent user only. See README for Profile setup and local Winget policy. Interactive desktop tests remain manual (TESTING.md).\n' "$upstream" "$version" > notes.txt
+          gh release create "$TAG" dist/* --repo "$REPOSITORY" --target "$GITHUB_SHA" --title "OpenAI Tunnel $version" --notes-file notes.txt --draft
+          gh release edit "$TAG" --repo "$REPOSITORY" --draft=false --latest

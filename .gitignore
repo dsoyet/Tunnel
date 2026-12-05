@@ -1,0 +1,8 @@
+/.build/
+/dist/
+/tools/
+/test-results/
+*.log
+*.user
+.env
+profile*.yaml
