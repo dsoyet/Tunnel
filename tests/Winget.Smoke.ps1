@@ -35,7 +35,17 @@ $server=Start-Job -ArgumentList $testDir,$port -ScriptBlock {
         try {$context.Response.ContentLength64=$stream.Length;$stream.CopyTo($context.Response.OutputStream)} finally {$stream.Dispose();$context.Response.Close()}
     }} finally {$http.Stop();$http.Close()}
 }
+$export=(& $winget settings export --disable-interactivity) -join "`n" | ConvertFrom-Json
+$settingsFile=$export.userSettingsFile
+$settingsExisted=[IO.File]::Exists($settingsFile)
+$settingsBackup=if($settingsExisted){[IO.File]::ReadAllBytes($settingsFile)}else{$null}
 try {
+    # Delivery Optimization runs as a service and may stall on loopback. Use the
+    # documented WinINet downloader only for this disposable test; restore afterwards.
+    $wingetSettings=if($settingsExisted){Get-Content $settingsFile -Raw|ConvertFrom-Json -AsHashtable}else{@{}}
+    $wingetSettings.network=@{downloader='wininet'}
+    New-Item -ItemType Directory -Force (Split-Path $settingsFile -Parent)|Out-Null
+    $wingetSettings|ConvertTo-Json -Depth 20|Set-Content -LiteralPath $settingsFile -Encoding UTF8
     $baselineName="OpenAITunnel-$baseline-x64-setup.exe"
     $baselineInfo=@{packageVersion=$baseline;installers=@(@{architecture='x64';url="https://github.com/dsoyet/Tunnel/releases/download/v$baseline/$baselineName";sha256=(Get-FileHash (Join-Path $testDir $baselineName)).Hash})}
     $baselineJson=Join-Path $testDir 'baseline.json';$baselineInfo|ConvertTo-Json -Depth 5|Set-Content $baselineJson
@@ -55,4 +65,7 @@ try {
     if($LASTEXITCODE -ne 0 -or (Test-Path $key)) {throw 'Winget uninstall failed.'}
     New-Item -ItemType Directory -Force (Join-Path $root 'test-results') | Out-Null
     'PASS: Winget local manifest install, genuine four-component version upgrade, list and exact-name uninstall via loopback artifacts.' | Set-Content (Join-Path $root 'test-results\winget-result.txt')
-} finally { Stop-Job $server; Remove-Job $server -Force }
+} finally {
+    Stop-Job $server; Remove-Job $server -Force
+    if($settingsExisted){[IO.File]::WriteAllBytes($settingsFile,$settingsBackup)}elseif([IO.File]::Exists($settingsFile)){Remove-Item -LiteralPath $settingsFile}
+}
