@@ -8,6 +8,8 @@ The release workflow validates the generated singleton using `winget validate`, 
 
 `tests/JobRunner.Tests.ps1` also runs a synthetic parent/child process with no credentials, validates that managed stop removes both, and checks continuous log rotation remains within four 5 MiB files. The schema is pinned to the stable 1.28.0 format, validated with the official Winget client; x64 and ARM64 each have a separate Singleton Manifest.
 
+`tests/Updater.Tests.ps1` mocks transport, registry and Winget to test check-only, install/upgrade delegation, canonical-manifest tamper rejection, digest rejection and cleanup. `tests/TaskRuntime.Tests.ps1` uses the official local MCP stub and a loopback control-plane address to test real interactive task execution, duplicate suppression, Restart, failure retry and manual Stop. It explicitly skips execution in Session 0. `tests/Winget.Smoke.ps1` compiles an older baseline revision and serves both installers over loopback to verify real Winget install, newer-version upgrade, list and uninstall without publishing test packages or using account credentials. Its LocalManifestFiles policy change is limited to disposable CI runners.
+
 ## Required manual acceptance (not implied to have passed)
 
 - Use a non-administrator Windows 11 account, with Chinese characters/spaces in account, install and Profile paths. Install x64; repeat on native ARM64.

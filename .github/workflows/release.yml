@@ -69,6 +69,7 @@ jobs:
         if: steps.detect.outputs.skip != 'true'
         run: |
           ./tests/JobRunner.Tests.ps1
+          ./tests/Updater.Tests.ps1
           ./tests/Smoke.ps1 -Distribution ./dist
           ./tests/Winget.Smoke.ps1 -Distribution ./dist -Iscc $env:ISCC -EnableLocalManifests
       - name: Upload tested distribution

@@ -126,12 +126,12 @@ switch ($Action) {
     'Status' {
         $task = Get-OwnedTask
         $runtimeState = Join-Path $data 'runtime-state.json'
-        if (Test-Path -LiteralPath $runtimeState) { Get-Content -LiteralPath $runtimeState -Raw -Encoding UTF8 | ConvertFrom-Json }
-        [pscustomobject]@{ InstalledVersion = (Get-Content (Join-Path $install 'release-info.json') -Raw -Encoding UTF8 | ConvertFrom-Json).packageVersion; Running = [bool](Test-Running); Autostart = [bool]$settings.Autostart; ProfileConfigured = [bool]$settings.ProfilePath; LastTaskResult = $(if ($task) { $task.LastTaskResult } else { $null }) }
+        $runtime = if (Test-Path -LiteralPath $runtimeState) { Get-Content -LiteralPath $runtimeState -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
+        [pscustomobject]@{ InstalledVersion = (Get-Content (Join-Path $install 'release-info.json') -Raw -Encoding UTF8 | ConvertFrom-Json).packageVersion; Running = [bool](Test-Running); Autostart = [bool]$settings.Autostart; ProfileConfigured = [bool]$settings.ProfilePath; LastTaskResult = $(if ($task) { $task.LastTaskResult } else { $null }); RuntimeState = $(if ($runtime) { $runtime.State } else { 'NotStarted' }) }
     }
     'EnableAutostart' { $settings.Autostart = $true; Register-OwnedTask; Save-Settings }
     'DisableAutostart' { $settings.Autostart = $false; Register-OwnedTask; Save-Settings }
-    'ViewLogs' { $log = Join-Path $data 'tunnel.log'; if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 100 -Wait } else { Write-Output 'No runtime logs yet.' } }
+    'ViewLogs' { $log = Join-Path $data 'tunnel.log'; if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Encoding UTF8 -Tail 100 -Wait } else { Write-Output 'No runtime logs yet.' } }
     'AddPath' { Change-Path $true }
     'BeforeUpgrade' {
         $state = @{ Running = [bool](Test-Running) }
