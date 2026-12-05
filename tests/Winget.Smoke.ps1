@@ -57,7 +57,8 @@ try {
         $text=(Get-Content $manifest -Raw) -replace 'https://github\.com/dsoyet/Tunnel/releases/download/v[0-9.]+/',"http://127.0.0.1:$port/"
         $text|Set-Content $manifest -Encoding UTF8
         Start-Sleep -Seconds 2
-        & $winget $item.Verb --manifest $manifest --scope user --silent --disable-interactivity --accept-package-agreements --accept-source-agreements
+        $installerLog=Join-Path $root ("test-results\winget-$($item.Verb)-installer.log")
+        & $winget $item.Verb --manifest $manifest --scope user --silent --log $installerLog --disable-interactivity --accept-package-agreements --accept-source-agreements
         if($LASTEXITCODE -ne 0) {throw "Winget $($item.Verb) failed: $LASTEXITCODE"}
         if((Get-ItemProperty $key).DisplayVersion -ne $item.Version) {throw 'Winget installed wrong version.'}
     }
