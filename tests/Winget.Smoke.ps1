@@ -27,7 +27,9 @@ $server=Start-Job -ArgumentList $testDir,$port -ScriptBlock {
     param($Directory,$Port)
     $http=[Net.HttpListener]::new();$http.Prefixes.Add("http://127.0.0.1:$Port/");$http.Start()
     try { while($http.IsListening) {
-        $context=$http.GetContext()
+        $request=$http.GetContextAsync()
+        while(-not $request.Wait(250)) { }
+        $context=$request.GetAwaiter().GetResult()
         $name=[IO.Path]::GetFileName($context.Request.Url.AbsolutePath)
         $file=Join-Path $Directory $name
         if(-not $name -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { $context.Response.StatusCode=404;$context.Response.Close();continue }
