@@ -34,6 +34,7 @@ try {
     & $manage -Action Stop
     & $manage -Action Status | ConvertTo-Json | Set-Content (Join-Path $result.FullName 'status.json')
     & "$PSScriptRoot\TaskRuntime.Tests.ps1" -Manage $manage -ResultDirectory $result.FullName
+    & "$PSScriptRoot\RunningUpgrade.Tests.ps1" -Distribution (Resolve-Path $Distribution).Path -ResultDirectory $result.FullName
     $uninstaller = Join-Path $destination 'unins000.exe'
     $p = Start-Process $uninstaller -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + (Join-Path $result.FullName 'uninstall.log') + '"')) -WindowStyle Hidden -Wait -PassThru
     if ($p.ExitCode -ne 0) { throw 'Uninstaller failed.' }

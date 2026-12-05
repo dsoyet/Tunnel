@@ -2,6 +2,11 @@
 param([switch]$CheckOnly)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+function Get-DownloadSha256([string]$Path) {
+    $stream=[IO.File]::OpenRead($Path); $sha=[Security.Cryptography.SHA256]::Create()
+    try { ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-','') }
+    finally { $stream.Dispose(); $sha.Dispose() }
+}
 $base = 'https://api.github.com/repos/dsoyet/Tunnel/releases/latest'
 $headers = @{ 'User-Agent' = 'OpenAITunnel-Updater'; Accept = 'application/vnd.github+json' }
 $release = Invoke-RestMethod -Uri $base -Headers $headers
@@ -25,7 +30,7 @@ New-Item -ItemType Directory -Path $temp | Out-Null
 try {
     $manifest = Join-Path $temp 'Share.OpenAITunnel.yaml'
     Invoke-WebRequest -Uri $asset[0].browser_download_url -OutFile $manifest
-    if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ne $digest) { throw 'Manifest digest mismatch.' }
+    if ((Get-DownloadSha256 $manifest) -ne $digest) { throw 'Manifest digest mismatch.' }
     $text = Get-Content -LiteralPath $manifest -Raw
     # Fail closed: only accept the exact canonical manifest emitted by this installer project.
     # Restrict all installer URLs, architecture/hash pairs, identity, version and switches.
